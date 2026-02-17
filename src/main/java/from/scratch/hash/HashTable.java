@@ -3,6 +3,7 @@ package from.scratch.hash;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * A hash table implementation from scratch.
@@ -145,14 +146,96 @@ public class HashTable<K, V> {
     }
     
     /**
+     * Gets the value associated with the given key, wrapped in an Optional.
+     * Because returning null is how bugs are born, careers are ended, and trust is destroyed.
+     * Use this when your value might legitimately be null (you absolute daredevil).
+     *
+     * @param key the key to look up
+     * @return Optional containing the value, or Optional.empty() if key doesn't exist
+     */
+    public Optional<V> getOptional(K key) {
+        Objects.requireNonNull(key, "Optional doesn't mean you can pass null keys. Nice try.");
+
+        int bucketIndex = getBucketIndex(key);
+        List<Entry<K, V>> bucket = buckets[bucketIndex];
+
+        for (Entry<K, V> entry : bucket) {
+            if (entry.key.equals(key)) {
+                return Optional.ofNullable(entry.value);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Returns the value for the key, or defaultValue if key doesn't exist.
+     * Vastly superior to returning null and making the caller play Russian roulette.
+     *
+     * @param key          the key to look up
+     * @param defaultValue the fallback value. Pick wisely.
+     * @return the value if found, otherwise defaultValue
+     */
+    public V getOrDefault(K key, V defaultValue) {
+        Objects.requireNonNull(key, "getOrDefault with a null key. The audacity.");
+
+        int bucketIndex = getBucketIndex(key);
+        List<Entry<K, V>> bucket = buckets[bucketIndex];
+
+        for (Entry<K, V> entry : bucket) {
+            if (entry.key.equals(key)) {
+                return entry.value; // may be null — that's your problem, not ours
+            }
+        }
+        return defaultValue;
+    }
+
+    /**
+     * Inserts the key-value pair only if the key is not already present.
+     * Idempotent by design. You're welcome.
+     *
+     * @param key   the key
+     * @param value the value to insert if absent
+     * @return the existing value if present, null if freshly inserted
+     */
+    public V putIfAbsent(K key, V value) {
+        Objects.requireNonNull(key, "Null key in putIfAbsent. What are you even doing.");
+
+        if (shouldResize()) resize();
+
+        int bucketIndex = getBucketIndex(key);
+        List<Entry<K, V>> bucket = buckets[bucketIndex];
+
+        for (Entry<K, V> entry : bucket) {
+            if (entry.key.equals(key)) {
+                return entry.value; // already here, nothing to do
+            }
+        }
+
+        bucket.add(new Entry<>(key, value));
+        size++;
+        return null;
+    }
+
+    /**
      * Checks if the hash table contains the given key.
-     * Spoiler: it calls get() and checks for null. Mind-blowing stuff.
-     * 
+     * Fixed to not lie about keys that map to null values.
+     * The old implementation used get() != null — cute, but wrong.
+     *
      * @param key the key to check
-     * @return true if the key exists, false otherwise
+     * @return true if the key exists (regardless of whether its value is null)
      */
     public boolean containsKey(K key) {
-        return get(key) != null;
+        Objects.requireNonNull(key, "Searching for a null key. No.");
+
+        int bucketIndex = getBucketIndex(key);
+        List<Entry<K, V>> bucket = buckets[bucketIndex];
+
+        for (Entry<K, V> entry : bucket) {
+            if (entry.key.equals(key)) {
+                return true; // found it, even if value is null
+            }
+        }
+        return false;
     }
     
     /**
@@ -192,12 +275,11 @@ public class HashTable<K, V> {
      * @return the bucket index - a number between 0 and buckets.length - 1
      */
     private int getBucketIndex(K key) {
-        // Get hash code (could be negative, because Java)
         int hash = key.hashCode();
-        
-        // Math.abs() to make it positive, then modulo to fit in array bounds
-        // The % operator: making math useful since forever
-        return Math.abs(hash) % buckets.length;
+        // Math.abs(Integer.MIN_VALUE) == Integer.MIN_VALUE (negative!), which would
+        // cause an ArrayIndexOutOfBoundsException. Thanks, Java.
+        // Bitmask strips the sign bit cleanly. No surprises, no 2 AM pages.
+        return (hash & 0x7fffffff) % buckets.length;
     }
     
     /**

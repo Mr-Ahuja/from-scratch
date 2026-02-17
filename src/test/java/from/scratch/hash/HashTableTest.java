@@ -4,6 +4,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 
+import java.util.Optional;
+
 import static org.assertj.core.api.Assertions.*;
 
 /**
@@ -59,7 +61,7 @@ class HashTableTest {
             .doesNotThrowAnyException();
         
         assertThat(hashTable.get("nullable")).isNull();
-        assertThat(hashTable.containsKey("nullable")).isFalse(); // Because get() returns null
+        assertThat(hashTable.containsKey("nullable")).isTrue(); // key exists, value just happens to be null
     }
     
     @Test
@@ -192,5 +194,67 @@ class HashTableTest {
         assertThat(result).isNotNull();
         assertThat(result).contains("HashTable");
         assertThat(result).contains("size=1");
+    }
+
+    // ── Null-safety tests ──────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("containsKey returns true even when value is null — old impl was lying to us")
+    void testContainsKeyWithNullValue() {
+        hashTable.put("ghost", null);
+
+        assertThat(hashTable.containsKey("ghost")).isTrue();  // key exists!
+        assertThat(hashTable.get("ghost")).isNull();          // value happens to be null
+        assertThat(hashTable.size()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("getOptional returns empty for missing key, present for existing key")
+    void testGetOptional() {
+        hashTable.put("found", 42);
+        hashTable.put("nullValue", null);
+
+        assertThat(hashTable.getOptional("found")).hasValue(42);
+        assertThat(hashTable.getOptional("nullValue")).isEmpty(); // Optional.ofNullable(null)
+        assertThat(hashTable.getOptional("missing")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("getOrDefault returns default only for missing keys, not for null values")
+    void testGetOrDefault() {
+        hashTable.put("present", 7);
+        hashTable.put("nullMapped", null);
+
+        assertThat(hashTable.getOrDefault("present", -1)).isEqualTo(7);
+        assertThat(hashTable.getOrDefault("nullMapped", -1)).isNull(); // key exists, value is null
+        assertThat(hashTable.getOrDefault("missing", -1)).isEqualTo(-1);
+    }
+
+    @Test
+    @DisplayName("putIfAbsent only inserts when key is absent")
+    void testPutIfAbsent() {
+        hashTable.put("existing", 10);
+
+        assertThat(hashTable.putIfAbsent("existing", 99)).isEqualTo(10); // returns old, does not overwrite
+        assertThat(hashTable.get("existing")).isEqualTo(10);                 // unchanged
+
+        assertThat(hashTable.putIfAbsent("newKey", 55)).isNull();            // freshly inserted
+        assertThat(hashTable.get("newKey")).isEqualTo(55);
+    }
+
+    @Test
+    @DisplayName("getBucketIndex handles Integer.MIN_VALUE hash without throwing")
+    void testIntegerMinValueHash() {
+        // A key whose hashCode() == Integer.MIN_VALUE would previously cause
+        // Math.abs(Integer.MIN_VALUE) == Integer.MIN_VALUE (still negative) → AIOOBE
+        HashTable<MinValueKey, String> table = new HashTable<>();
+        table.put(new MinValueKey(), "survived");
+        assertThat(table.get(new MinValueKey())).isEqualTo("survived");
+    }
+
+    /** A test key whose hashCode() is always Integer.MIN_VALUE. The devil's hashcode. */
+    private static class MinValueKey {
+        @Override public int hashCode() { return Integer.MIN_VALUE; }
+        @Override public boolean equals(Object o) { return o instanceof MinValueKey; }
     }
 }
